@@ -880,3 +880,23 @@ reactivar el contador real más adelante). Probado en dev con capturas de
 pantalla (cambié `priceChangeAt` a una fecha de prueba y confirmé que los
 tres lugares la reflejan). Typecheck limpio, build de producción OK, suite
 completa verde: 197 tests.
+
+Pantalla de inscripciones cerradas con contacto para lista de espera
+(2026-11-30): las inscripciones se cerraron (el torneo va a ser de 52
+equipos, no 64 — ver nota de la sesión sobre grupos/copas no potencia de 2,
+sin implementar todavía) y Joaco pidió cambiar el cartel genérico de
+`/inscripcion` cuando `registrationIsOpen()` da `false`. Antes decía "Las
+inscripciones no están abiertas / Todavía no se habilitó la inscripción" —
+ahora dice "Las inscripciones están cerradas" y agrega una tarjeta con
+acento naranja ("¿Te quedaste afuera?") con un botón de WhatsApp a Eugenia
+Caratti (+54 9 11 3320-2359, mensaje precargado) y el número también como
+link `tel:`, para anotarse a mano en lista de espera mientras no hay cupos
+(`app/(public)/inscripcion/page.tsx`). Es manual a propósito — distinto del
+`WaitlistForm` real que ya existe para cuando el torneo está abierto pero
+lleno (`capacity.isFull`): acá el torneo ni siquiera está con inscripción
+abierta, así que no tiene sentido ofrecer el formulario automático. Sin
+cambios de schema ni de lógica de negocio — solo copy y un bloque de UI
+nuevo. Probado en dev cerrando la inscripción a mano (`registrationClosesAt`
+en el pasado) y restaurándola después; confirmado que el link de WhatsApp y
+el `tel:` arman bien la URL. Typecheck limpio, build de producción OK,
+suite completa verde: 197 tests.
