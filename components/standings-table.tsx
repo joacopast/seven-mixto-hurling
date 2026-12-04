@@ -1,22 +1,11 @@
 import Link from "next/link";
 import type { GroupView } from "@/lib/tournament/groups-view";
 
-/** Color de copa según la posición en el grupo (1→Oro, 2→Plata, 3→Bronce, 4→Madera). */
-const CUP_DOT = [
-  "var(--cup-oro)",
-  "var(--cup-plata)",
-  "var(--cup-bronce)",
-  "var(--cup-madera)",
-] as const;
-const CUP_LABEL = ["ORO", "PLATA", "BRONCE", "MADERA"] as const;
-
 export function StandingsTable({
   group,
-  showCups = true,
   compact = false,
 }: {
   group: GroupView;
-  showCups?: boolean;
   compact?: boolean;
 }) {
   return (
@@ -44,20 +33,9 @@ export function StandingsTable({
           <tbody className="divide-y divide-line-soft">
             {group.rows.map((row, i) => {
               const rank = row.rank ?? i + 1;
-              const cupIdx = rank - 1;
               return (
                 <tr key={row.teamId} className="font-variant-numeric tabular-nums">
-                  <td className="px-3 py-2">
-                    <span className="flex items-center gap-1.5">
-                      <span
-                        className="h-2 w-2 rounded-full"
-                        style={{
-                          background: cupIdx >= 0 && cupIdx < 4 ? CUP_DOT[cupIdx] : "var(--line)",
-                        }}
-                      />
-                      {rank}
-                    </span>
-                  </td>
+                  <td className="px-3 py-2 text-ink-soft">{rank}</td>
                   <td className="px-2 py-2 text-ink">
                     <Link
                       href={`/equipos/${row.teamId}`}
@@ -65,11 +43,6 @@ export function StandingsTable({
                     >
                       {row.teamName}
                     </Link>
-                    {showCups && cupIdx >= 0 && cupIdx < 4 && (
-                      <span className="ml-2 font-mono text-[10px] text-ink-faint">
-                        {CUP_LABEL[cupIdx]}
-                      </span>
-                    )}
                     {row.tiebreakNote && (
                       <span className="ml-2 font-mono text-[10px] text-warn">
                         ({row.tiebreakNote})

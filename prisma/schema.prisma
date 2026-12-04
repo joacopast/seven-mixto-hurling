@@ -90,6 +90,10 @@ enum TournamentStatus {
 enum CupAssignmentStrategy {
   GROUP_POSITION
   GLOBAL_RANKING
+  /// 1º de cada grupo + los N mejores 2dos a la copa más alta; el resto de
+  /// 2dos + los M mejores 3ros a la siguiente; así en cascada — para que la
+  /// cantidad de grupos no tenga que ser potencia de 2 (ver cupPromotionCounts).
+  GROUP_POSITION_WITH_PROMOTION
 }
 
 enum BracketSeeding {
@@ -138,6 +142,10 @@ model TournamentConfig {
   cupNames              String[]              @default(["ORO", "PLATA", "BRONCE", "MADERA"])
   cupSize               Int                   @default(16)
   cupAssignmentStrategy CupAssignmentStrategy @default(GROUP_POSITION)
+  /// Solo con cupAssignmentStrategy = GROUP_POSITION_WITH_PROMOTION: cuántos
+  /// equipos suben de la posición N+1 a la copa de la posición N, en cascada
+  /// (ej. [2,4,6] con 14 grupos → copas de 16/16/16/8). Largo = cupNames.length - 1.
+  cupPromotionCounts    Int[]                 @default([])
   bracketSeeding        BracketSeeding        @default(PERFORMANCE)
   thirdPlaceMatch       Boolean               @default(false)
 

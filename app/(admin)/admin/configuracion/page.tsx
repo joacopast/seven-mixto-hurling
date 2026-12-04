@@ -36,6 +36,7 @@ export default async function AdminConfigPage() {
     groupSize: c.groupSize,
     cupNames: c.cupNames.join(", "),
     cupAssignmentStrategy: c.cupAssignmentStrategy,
+    cupPromotionCounts: c.cupPromotionCounts.join(", "),
     thirdPlaceMatch: c.thirdPlaceMatch,
     matchDurationMin: c.matchDurationMin,
     fieldCount: c.fieldCount,

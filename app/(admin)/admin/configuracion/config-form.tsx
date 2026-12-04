@@ -50,6 +50,7 @@ export interface ConfigValues {
   groupSize: number;
   cupNames: string;
   cupAssignmentStrategy: string;
+  cupPromotionCounts: string;
   thirdPlaceMatch: boolean;
   matchDurationMin: number;
   fieldCount: number;
@@ -155,7 +156,22 @@ export function ConfigForm({ values, structureLocked }: { values: ConfigValues; 
           <Select id="cupAssignmentStrategy" name="cupAssignmentStrategy" defaultValue={values.cupAssignmentStrategy}>
             <option value="GROUP_POSITION">Por posición en el grupo</option>
             <option value="GLOBAL_RANKING">Por ranking global</option>
+            <option value="GROUP_POSITION_WITH_PROMOTION">Por posición con promoción cruzada</option>
           </Select>
+        </Field>
+        <Field
+          label="Promoción entre copas (cantidad que sube, separada por coma)"
+          htmlFor="cupPromotionCounts"
+          error={err("cupPromotionCounts")}
+          hint={
+            'Solo se usa con "Por posición con promoción cruzada". Un número por salto entre ' +
+            "copas: con 14 grupos y copas Oro/Plata/Bronce/Madera, \"2, 4, 6\" arma Oro = 1os + " +
+            "2 mejores 2dos (16), Plata = resto de 2dos + 4 mejores 3ros (16), Bronce = resto de " +
+            "3ros + 6 mejores 4tos (16), Madera = resto de 4tos (8) — los 4 tamaños dan potencia " +
+            "de 2, que es lo que necesita la llave de eliminación directa."
+          }
+        >
+          <Input id="cupPromotionCounts" name="cupPromotionCounts" defaultValue={values.cupPromotionCounts} />
         </Field>
         <label className="flex items-center gap-2 text-sm text-ink">
           <input type="checkbox" name="thirdPlaceMatch" defaultChecked={values.thirdPlaceMatch} />

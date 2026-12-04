@@ -39,7 +39,9 @@ export const configFormSchema = z.object({
   groupCount: z.coerce.number().int().min(1).max(64),
   groupSize: z.coerce.number().int().min(2).max(16),
   cupNames: z.string().trim().min(1), // "ORO, PLATA, BRONCE, MADERA"
-  cupAssignmentStrategy: z.enum(["GROUP_POSITION", "GLOBAL_RANKING"]),
+  cupAssignmentStrategy: z.enum(["GROUP_POSITION", "GLOBAL_RANKING", "GROUP_POSITION_WITH_PROMOTION"]),
+  // "2, 4, 6" — solo se usa con GROUP_POSITION_WITH_PROMOTION. Vacío = sin promoción.
+  cupPromotionCounts: z.string().trim().optional(),
   thirdPlaceMatch: z.coerce.boolean(),
 
   // Partidos y canchas

@@ -135,31 +135,11 @@ export default async function TorneoPage() {
                   id: "posiciones",
                   label: "Posiciones",
                   content: (
-                    <>
-                      <div className="grid gap-4 lg:grid-cols-2">
-                        {groups.map((g) => (
-                          <StandingsTable key={g.id} group={g} />
-                        ))}
-                      </div>
-                      <p className="mt-3 flex flex-wrap gap-x-4 gap-y-1 font-mono text-[11px] text-ink-faint">
-                        <span>
-                          <span className="mr-1 inline-block h-2 w-2 rounded-full align-middle" style={{ background: "var(--cup-oro)" }} />
-                          1º → Oro
-                        </span>
-                        <span>
-                          <span className="mr-1 inline-block h-2 w-2 rounded-full align-middle" style={{ background: "var(--cup-plata)" }} />
-                          2º → Plata
-                        </span>
-                        <span>
-                          <span className="mr-1 inline-block h-2 w-2 rounded-full align-middle" style={{ background: "var(--cup-bronce)" }} />
-                          3º → Bronce
-                        </span>
-                        <span>
-                          <span className="mr-1 inline-block h-2 w-2 rounded-full align-middle" style={{ background: "var(--cup-madera)" }} />
-                          4º → Madera
-                        </span>
-                      </p>
-                    </>
+                    <div className="grid gap-4 lg:grid-cols-2">
+                      {groups.map((g) => (
+                        <StandingsTable key={g.id} group={g} />
+                      ))}
+                    </div>
                   ),
                 },
                 {

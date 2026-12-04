@@ -900,3 +900,84 @@ nuevo. Probado en dev cerrando la inscripción a mano (`registrationClosesAt`
 en el pasado) y restaurándola después; confirmado que el link de WhatsApp y
 el `tel:` arman bien la URL. Typecheck limpio, build de producción OK,
 suite completa verde: 197 tests.
+
+Asignación de copas por promoción cruzada + volver a rehacer grupos sin
+perder nada + sacar el indicador de copa de la vista de grupos (2026-12-04):
+el torneo pasó a ser de 56 equipos (14 grupos de 4), que no es potencia de
+2 — la restricción que ya se había detectado antes (ver nota del
+2026-11-20 sobre 52/13 grupos). Joaco pidió una regla de promoción
+específica: Oro = 1os + 2 mejores 2dos (16), Plata = resto de 2dos + 4
+mejores 3ros (16), Bronce = resto de 3ros + 6 mejores 4tos (16), Madera =
+resto de 4tos (8) — las cuatro dan potencia de 2, sin necesidad de byes.
+Se agregó una tercera estrategia `GROUP_POSITION_WITH_PROMOTION` a
+`CupAssignmentStrategy` (enum, migración aditiva) y un campo nuevo
+`TournamentConfig.cupPromotionCounts Int[]` (migración
+`20261204225639_add_cup_promotion_counts`, columna nueva con default
+`[]` — no rompe nada existente). `assignCups()` en `lib/tournament/cups.ts`
+ahora arma "pools" de equipos por posición de grupo y, cuando hay
+promoción configurada, cada copa se lleva el resto de su posición propia
+más los N mejores de la posición siguiente (ordenados por el mismo criterio
+de desempate que ya se usa dentro de un grupo), en cascada — sin
+`promotionCounts` (default) se comporta exactamente igual que antes
+(compatibilidad verificada con toda la suite existente sin tocarla).
+`generateCups()` en `lib/services/cups.ts` dejó de asumir una única
+`cupSize` compartida: valida y arma la llave de cada copa con su propio
+tamaño (antes rompía con copas de tamaño desparejo o grupos incompletos
+usando un solo chequeo global). Nuevo campo en Configuración → "Asignación
+de copas" → "Por posición con promoción cruzada" + "Promoción entre copas"
+(ej. "2, 4, 6") — **hay que activarlo a mano en producción, no se activa
+solo con el deploy**. También se sacó el puntito de color y el texto
+ORO/PLATA/BRONCE/MADERA de `StandingsTable` (ya no tiene sentido mostrar
+"a qué copa va" por posición fija cuando hay promoción cruzada) y la
+leyenda "1º→Oro…" de `/torneo`.
+
+Además, a pedido de Joaco ("no me quedaron plasmados algunos equipos en
+los grupos porque armaron los grupos antes"): se agregó
+`reopenGroupsForRedraw` en `app/(admin)/admin/torneo/actions.ts` — botón
+"Volver a rehacer grupos" en `/admin/torneo`, visible cuando los grupos ya
+están publicados pero todavía no hay ningún resultado cargado. Vuelve el
+torneo a `REGISTRATION_CLOSED` sin tocar los datos de grupos/fixture (ya
+se podían rehacer en ese estado, `saveGroupAssignment`/
+`generateGroupPhaseFixture` los reemplazan enteros la próxima vez que se
+usan) — el valor real es ocultar de `/torneo` público los grupos
+incompletos mientras se corrigen, y volver a exigir "Publicar grupos y
+fixture" para re-notificar a los equipos. Se rechaza explícitamente si ya
+hay resultados de grupo cargados.
+
+Probado de punta a punta en dev con datos reales a través del navegador
+(no solo tests): Configuración guardó y persistió correctamente la nueva
+estrategia + "2, 4, 6"; se armaron 56 equipos en 14 grupos reales vía
+"Sortear automáticamente", se generó el fixture (84 partidos), se publicó,
+se probó "Volver a rehacer grupos" (status volvió a "Inscripción cerrada"
+sin perder los 14 grupos) y se volvió a publicar; se jugaron los 84
+resultados y se generaron las copas desde el botón real de la UI →
+"Copas generadas: ORO, PLATA, BRONCE, MADERA · 52 partidos" (15+15+15+7,
+exactamente lo esperado); se confirmó en `/torneo` público que la llave de
+Madera se dibuja correctamente como Cuartos→Semifinal→Final (8 equipos,
+sin Octavos) sin haber tenido que tocar `BracketView`. También se agregó
+un test de integración nuevo (`tests/integration/cups.test.ts`) que
+reproduce este mismo escenario (56 equipos/14 grupos/promoción 2,4,6) de
+punta a punta, y 7 tests unitarios nuevos en `tests/unit/cups.test.ts`
+para `assignCups` con promoción.
+
+De paso se encontró y arregló otra fecha fija en los tests que ya había
+quedado en el pasado (mismo patrón que `priceChangeAt` el 2026-11-20):
+`seedTournament()`'s default `registrationClosesAt` estaba fijo en
+2026-12-01 y, al pasar esa fecha, empezó a tirar "El período de
+inscripción terminó" en 31 tests de registro/pagos. Se cambió a relativo
+al reloj real (+1 año), igual que se hizo con `priceChangeAt`.
+
+Typecheck limpio, build de producción OK, suite completa verde: 205 tests
+(197 + 7 unitarios + 1 de integración nuevos).
+
+**Pendiente para activar esto en producción (lo tiene que hacer Joaco, no
+se activa con el deploy):**
+1. Aplicar la migración contra Neon: `npm run db:deploy` con las variables
+   de entorno de producción (`DATABASE_URL`/`DIRECT_URL` del pooler/directo
+   de Neon) — **tiene que correr antes de que el deploy nuevo quede activo**,
+   porque el Prisma Client nuevo espera la columna `cupPromotionCounts`; si
+   el código nuevo corre contra la DB vieja sin la columna, cualquier
+   página que lea `TournamentConfig` (son casi todas) tira error.
+2. Una vez migrado: entrar a `/admin/configuracion` → "Asignación de
+   copas" → elegir "Por posición con promoción cruzada" → cargar "2, 4, 6"
+   en "Promoción entre copas" → Guardar.

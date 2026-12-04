@@ -109,25 +109,23 @@ export async function generateCups(tournamentId: string, ctx: Ctx = {}): Promise
     throw new CupsError("Hay grupos sin posiciones calculadas.", "GROUPS_NOT_FINISHED");
   }
 
-  const cupSize = tournament.groups.length;
-  if (cupSize < 2 || (cupSize & (cupSize - 1)) !== 0) {
-    throw new CupsError(
-      `La cantidad de grupos (${cupSize}) debe ser potencia de 2 para armar llaves de eliminación directa.`,
-      "WRONG_STATUS",
-    );
-  }
+  const promotionCounts =
+    tournament.config.cupAssignmentStrategy === "GROUP_POSITION_WITH_PROMOTION"
+      ? tournament.config.cupPromotionCounts
+      : [];
+  const cupAssignments = assignCups(records, tournament.config.cupNames, promotionCounts);
 
-  const cupAssignments = assignCups(records, tournament.config.cupNames);
-
-  // Cada copa necesita exactamente `cupSize` equipos (uno por grupo, en esa
-  // posición). Si algún grupo tiene menos equipos que los demás, la copa más
-  // baja (ej. Madera) queda con menos seeds — sin este chequeo, seedOrder()
-  // recibiría un tamaño que no es potencia de 2 (o 0) para esa copa.
-  const incomplete = cupAssignments.find((a) => a.seeds.length !== cupSize);
-  if (incomplete) {
+  // Cada copa necesita un tamaño que sea potencia de 2 para armar la llave de
+  // eliminación directa (el motor no soporta byes). Sin promoción, todas las
+  // copas dan `tournament.groups.length` — si los grupos no son todos del
+  // mismo tamaño, alguna copa queda con menos seeds de los que corresponde.
+  // Con promoción, cada copa puede tener un tamaño distinto a propósito (ver
+  // GROUP_POSITION_WITH_PROMOTION) — por eso el chequeo es copa por copa.
+  const badCup = cupAssignments.find((a) => a.seeds.length < 2 || (a.seeds.length & (a.seeds.length - 1)) !== 0);
+  if (badCup) {
     throw new CupsError(
-      `La copa "${incomplete.cupName}" tiene ${incomplete.seeds.length} equipo(s) en vez de ${cupSize} — ` +
-        `revisá que todos los grupos tengan la misma cantidad de equipos.`,
+      `La copa "${badCup.cupName}" quedó con ${badCup.seeds.length} equipo(s), que no es potencia de 2 — ` +
+        `revisá que todos los grupos tengan la misma cantidad de equipos, o ajustá cuántos suben entre copas.`,
       "WRONG_STATUS",
     );
   }
@@ -142,7 +140,6 @@ export async function generateCups(tournamentId: string, ctx: Ctx = {}): Promise
       )
     : (tournament.startDate ?? new Date());
 
-  const nodes = buildSingleElimBracket(cupSize);
   const fieldByOrder = new Map(tournament.fields.map((f) => [f.order, f.id]));
 
   await db.$transaction(
@@ -161,12 +158,15 @@ export async function generateCups(tournamentId: string, ctx: Ctx = {}): Promise
       const cupTierById = new Map<string, number>();
 
       for (const assignment of cupAssignments) {
+        const cupSize = assignment.seeds.length;
+        const nodes = buildSingleElimBracket(cupSize);
+
         const cup = await tx.cup.create({
           data: { tournamentId, name: assignment.cupName, tier: assignment.tier },
         });
         cupTierById.set(cup.id, assignment.tier);
         const bracket = await tx.bracket.create({
-          data: { cupId: cup.id, type: "SINGLE_ELIM", size: 16 },
+          data: { cupId: cup.id, type: "SINGLE_ELIM", size: cupSize },
         });
 
         const orderedSeeds = avoidSameGroupOctavos(assignment.seeds, groupOf);
@@ -326,7 +326,8 @@ export async function generateCups(tournamentId: string, ctx: Ctx = {}): Promise
 
   return {
     cups: cupAssignments.map((c) => ({ name: c.cupName, teams: c.seeds.length })),
-    matches: nodes.length * cupAssignments.length,
+    // Una llave de eliminación directa de N equipos siempre tiene N-1 partidos.
+    matches: cupAssignments.reduce((sum, c) => sum + (c.seeds.length - 1), 0),
   };
 }
 

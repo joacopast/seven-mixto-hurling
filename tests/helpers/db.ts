@@ -68,9 +68,12 @@ export async function seedTournament(overrides: SeedOverrides = {}) {
           // pasado a propósito.
           priceChangeAt: overrides.priceChangeAt ?? new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
           paymentSurchargeBp: overrides.paymentSurchargeBp ?? 0,
+          // Mismo motivo que priceChangeAt arriba: relativo al reloj real, no
+          // una fecha fija, para que "la inscripción ya cerró" no empiece a
+          // tirar solo porque el calendario la cruzó.
           registrationClosesAt:
             overrides.registrationClosesAt === undefined
-              ? new Date("2026-12-01T23:59:00-03:00")
+              ? new Date(Date.now() + 365 * 24 * 60 * 60 * 1000)
               : overrides.registrationClosesAt,
         },
       },

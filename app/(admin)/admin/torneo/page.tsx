@@ -12,6 +12,7 @@ import {
   openRegistration,
   closeRegistration,
   reopenRegistration,
+  reopenGroupsForRedraw,
   autoDrawGroups,
   generateFixture,
   publishGroups,
@@ -150,12 +151,23 @@ export default async function AdminTorneoPage() {
               </ActionButton>
             )}
             {s === "GROUPS_PUBLISHED" && (
-              <Link
-                href="/admin/torneo/resultados"
-                className="inline-flex h-10 items-center rounded-full bg-paper px-5 text-sm font-semibold text-bg-deep hover:bg-white"
-              >
-                Cargar resultados de grupos
-              </Link>
+              <div className="flex flex-wrap items-center gap-2">
+                <Link
+                  href="/admin/torneo/resultados"
+                  className="inline-flex h-10 items-center rounded-full bg-paper px-5 text-sm font-semibold text-bg-deep hover:bg-white"
+                >
+                  Cargar resultados de grupos
+                </Link>
+                {playedCount === 0 && (
+                  <ActionButton
+                    action={reopenGroupsForRedraw}
+                    variant="ghost"
+                    confirm="Vuelve a 'Inscripción cerrada' para rehacer los grupos — después hay que publicarlos de nuevo. ¿Seguir?"
+                  >
+                    Volver a rehacer grupos
+                  </ActionButton>
+                )}
+              </div>
             )}
           </Step>
 

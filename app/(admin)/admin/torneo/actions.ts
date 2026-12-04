@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 import { requireRole } from "@/lib/auth/guards";
+import { db } from "@/lib/db";
 import { getActiveTournament } from "@/lib/tournament/queries";
 import {
   getConfirmedTeams,
@@ -70,6 +71,32 @@ export async function reopenRegistration(): Promise<ActionState> {
   await setTournamentStatus(t.id, "REGISTRATION_OPEN", c);
   revalidate();
   return { ok: true, message: "Inscripción reabierta." };
+}
+
+/**
+ * Vuelve de "grupos publicados" a "inscripción cerrada" para poder rehacer el
+ * sorteo (ej. faltó meter equipos nuevos) — solo si todavía no se cargó
+ * ningún resultado de grupos. Los datos de grupos/fixture no se tocan acá:
+ * `saveGroupAssignment`/`generateGroupPhaseFixture` ya los reemplazan enteros
+ * la próxima vez que se usen, y vuelven a exigir "Publicar grupos y fixture"
+ * para que el torneo pase de nuevo a GROUPS_PUBLISHED (y se vuelva a avisar
+ * a los equipos).
+ */
+export async function reopenGroupsForRedraw(): Promise<ActionState> {
+  const c = await ctx();
+  const t = await getActiveTournament();
+  if (t.status !== "GROUPS_PUBLISHED" && t.status !== "GROUPS_IN_PROGRESS") {
+    return { error: "Solo se puede volver atrás desde grupos publicados." };
+  }
+  const played = await db.match.count({
+    where: { tournamentId: t.id, phase: "GROUP", status: { in: ["FINISHED", "WALKOVER"] } },
+  });
+  if (played > 0) {
+    return { error: "Ya hay resultados de grupos cargados: no se puede volver atrás sin perderlos." };
+  }
+  await setTournamentStatus(t.id, "REGISTRATION_CLOSED", c);
+  revalidate();
+  return { ok: true, message: "Se volvió a \"Inscripción cerrada\" — ya podés rehacer los grupos." };
 }
 
 export async function autoDrawGroups(): Promise<ActionState> {

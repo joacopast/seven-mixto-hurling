@@ -75,6 +75,22 @@ export async function updateTournamentConfig(
     .map((s) => s.trim().toUpperCase())
     .filter(Boolean);
 
+  const cupPromotionCounts = (input.cupPromotionCounts ?? "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .map(Number);
+
+  if (input.cupAssignmentStrategy === "GROUP_POSITION_WITH_PROMOTION") {
+    const bad = cupPromotionCounts.some((n) => !Number.isInteger(n) || n < 0);
+    if (bad || cupPromotionCounts.length !== cupNames.length - 1) {
+      warnings.push(
+        `Con promoción cruzada entre copas hacen falta ${cupNames.length - 1} números enteros ≥ 0 ` +
+          `separados por coma (uno por salto entre copas) — revisá "Promoción entre copas".`,
+      );
+    }
+  }
+
   let faq: unknown = [];
   if (input.faqJson?.trim()) {
     try {
@@ -115,6 +131,7 @@ export async function updateTournamentConfig(
         cupNames,
         cupSize: input.groupCount,
         cupAssignmentStrategy: input.cupAssignmentStrategy,
+        cupPromotionCounts,
         thirdPlaceMatch: input.thirdPlaceMatch,
 
         matchDurationMin: input.matchDurationMin,

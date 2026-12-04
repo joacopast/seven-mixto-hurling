@@ -158,6 +158,53 @@ describe("generateCups", () => {
     await expect(generateCups(t.id)).rejects.toMatchObject({ code: "WRONG_STATUS" });
     await expect(generateCups(t.id)).rejects.toThrow(/misma cantidad de equipos/);
   });
+
+  it("GROUP_POSITION_WITH_PROMOTION: 14 grupos de 4 (56 equipos) arma copas de 16/16/16/8", async () => {
+    const t = await seedTournament();
+    await testDb.tournamentConfig.updateMany({
+      where: { tournamentId: t.id },
+      data: {
+        groupCount: 14,
+        groupSize: 4,
+        fieldCount: 6,
+        cupAssignmentStrategy: "GROUP_POSITION_WITH_PROMOTION",
+        cupPromotionCounts: [2, 4, 6],
+      },
+    });
+    const teams = await seedConfirmedTeams(t.id, 56);
+    await setTournamentStatus(t.id, "REGISTRATION_CLOSED");
+
+    const groups = Array.from({ length: 14 }, (_, g) => teams.slice(g * 4, g * 4 + 4).map((x) => x.id));
+    await saveGroupAssignment(t.id, groups);
+    await generateGroupPhaseFixture(t.id);
+    await setTournamentStatus(t.id, "GROUPS_PUBLISHED");
+
+    const matches = await testDb.match.findMany({ where: { tournamentId: t.id, phase: "GROUP" } });
+    for (const m of matches) {
+      const homeWins = m.homeTeamId! < m.awayTeamId!;
+      await setGroupMatchResult(m.id, { homeScore: homeWins ? 2 : 0, awayScore: homeWins ? 0 : 2 });
+    }
+
+    const res = await generateCups(t.id);
+    expect(res.cups.map((c) => c.teams)).toEqual([16, 16, 16, 8]);
+    expect(res.matches).toBe(15 + 15 + 15 + 7);
+
+    const teamsWithCup = await testDb.team.count({ where: { tournamentId: t.id, cupId: { not: null } } });
+    expect(teamsWithCup).toBe(56);
+
+    const oro = await testDb.cup.findFirstOrThrow({ where: { tournamentId: t.id, name: "ORO" } });
+    const oroBracket = await testDb.bracket.findFirstOrThrow({ where: { cupId: oro.id } });
+    expect(oroBracket.size).toBe(16);
+    const oroBms = await testDb.bracketMatch.findMany({ where: { bracketId: oroBracket.id } });
+    expect(oroBms.filter((b) => b.round === "OCTAVOS")).toHaveLength(8);
+
+    const madera = await testDb.cup.findFirstOrThrow({ where: { tournamentId: t.id, name: "MADERA" } });
+    const maderaBracket = await testDb.bracket.findFirstOrThrow({ where: { cupId: madera.id } });
+    expect(maderaBracket.size).toBe(8);
+    const maderaBms = await testDb.bracketMatch.findMany({ where: { bracketId: maderaBracket.id } });
+    expect(maderaBms.filter((b) => b.round === "CUARTOS")).toHaveLength(4);
+    expect(maderaBms.some((b) => b.round === "OCTAVOS")).toBe(false);
+  });
 });
 
 describe("setCupMatchResult — avance de la llave", () => {
