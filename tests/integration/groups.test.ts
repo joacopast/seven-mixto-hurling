@@ -4,6 +4,7 @@ import {
   buildAutoAssignment,
   saveGroupAssignment,
   generateGroupPhaseFixture,
+  clearGroupsAndFixture,
   setTournamentStatus,
   GroupsError,
 } from "@/lib/services/groups";
@@ -146,6 +147,68 @@ describe("saveGroupAssignment + generateGroupPhaseFixture", () => {
         teams.slice(4).map((x) => x.id),
       ]),
     ).rejects.toBeInstanceOf(GroupsError);
+  });
+});
+
+describe("clearGroupsAndFixture", () => {
+  it("borra grupos, fixture y deja a los equipos sin groupId, sin tocarlos", async () => {
+    const { t, teams } = await setup(8, 2);
+    await saveGroupAssignment(t.id, [teams.slice(0, 4).map((x) => x.id), teams.slice(4).map((x) => x.id)]);
+    await generateGroupPhaseFixture(t.id);
+    await setTournamentStatus(t.id, "GROUPS_PUBLISHED");
+
+    await clearGroupsAndFixture(t.id);
+
+    expect(await testDb.group.count({ where: { tournamentId: t.id } })).toBe(0);
+    expect(await testDb.match.count({ where: { tournamentId: t.id } })).toBe(0);
+    expect(await testDb.team.count({ where: { tournamentId: t.id, groupId: { not: null } } })).toBe(0);
+    // Los equipos siguen ahí, confirmados — no se tocan.
+    expect(await testDb.team.count({ where: { tournamentId: t.id, registrationStatus: "CONFIRMED" } })).toBe(8);
+  });
+
+  it("rechaza si ya hay un resultado de grupo cargado", async () => {
+    const { t, teams } = await setup(8, 2);
+    await saveGroupAssignment(t.id, [teams.slice(0, 4).map((x) => x.id), teams.slice(4).map((x) => x.id)]);
+    await generateGroupPhaseFixture(t.id);
+    await setTournamentStatus(t.id, "GROUPS_PUBLISHED");
+    const anyMatch = await testDb.match.findFirst({ where: { tournamentId: t.id, phase: "GROUP" } });
+    await setGroupMatchResult(anyMatch!.id, { homeScore: 1, awayScore: 0 });
+
+    await expect(clearGroupsAndFixture(t.id)).rejects.toBeInstanceOf(GroupsError);
+    // No borró nada al rechazar.
+    expect(await testDb.group.count({ where: { tournamentId: t.id } })).toBe(2);
+  });
+
+  it("también borra copas/partidos de copa huérfanos, no solo los de grupos", async () => {
+    const { t, teams } = await setup(8, 2);
+    await saveGroupAssignment(t.id, [teams.slice(0, 4).map((x) => x.id), teams.slice(4).map((x) => x.id)]);
+    await generateGroupPhaseFixture(t.id);
+    await setTournamentStatus(t.id, "GROUPS_PUBLISHED");
+
+    // Simula una copa ya generada (sin resultados) para el caso borde en que
+    // updateTournamentConfig bloquea por CUALQUIER partido, no solo de grupos.
+    const cup = await testDb.cup.create({ data: { tournamentId: t.id, name: "ORO", tier: 1 } });
+    const bracket = await testDb.bracket.create({ data: { cupId: cup.id, type: "SINGLE_ELIM", size: 2 } });
+    const cupMatch = await testDb.match.create({
+      data: { tournamentId: t.id, phase: "CUP", cupId: cup.id, status: "SCHEDULED" },
+    });
+    await testDb.bracketMatch.create({
+      data: {
+        bracketId: bracket.id,
+        round: "FINAL",
+        bracketSlot: 0,
+        homeSourceType: "SEED",
+        homeSourceRef: "1",
+        awaySourceType: "SEED",
+        awaySourceRef: "2",
+        matchId: cupMatch.id,
+      },
+    });
+
+    await clearGroupsAndFixture(t.id);
+
+    expect(await testDb.cup.count({ where: { tournamentId: t.id } })).toBe(0);
+    expect(await testDb.match.count({ where: { tournamentId: t.id } })).toBe(0);
   });
 });
 

@@ -2,8 +2,9 @@
 
 import { useActionState, useState } from "react";
 import { Button, Card, Field, Input, Select } from "@/components/ui";
+import { ActionButton } from "@/components/action-button";
 import { formatFechaHora } from "@/lib/datetime";
-import { saveConfig, type ConfigState } from "./actions";
+import { saveConfig, clearGroupsAction, type ConfigState } from "./actions";
 
 /**
  * <input type="datetime-local"> muestra el valor con el formato del
@@ -110,10 +111,20 @@ export function ConfigForm({ values, structureLocked }: { values: ConfigValues; 
   return (
     <form action={action} className="flex flex-col gap-6">
       {structureLocked && (
-        <p className="rounded-2xl border border-line border-l-[3px] border-l-warn bg-surface p-3 text-xs text-ink-soft">
-          Ya hay grupos o fixture: los campos de equipos/grupos están bloqueados. Borralos para
-          cambiarlos.
-        </p>
+        <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-line border-l-[3px] border-l-warn bg-surface p-3 text-xs text-ink-soft">
+          <p>
+            Ya hay grupos o fixture: los campos de equipos/grupos están bloqueados. Borralos para
+            cambiarlos — no toca equipos, jugadores ni pagos, pero si ya hay resultados cargados
+            no te va a dejar.
+          </p>
+          <ActionButton
+            action={clearGroupsAction}
+            variant="danger"
+            confirm="¿Borrar los grupos y el fixture de grupos? Los equipos, jugadores y pagos no se tocan. Se puede volver a sortear después."
+          >
+            Borrar grupos y fixture
+          </ActionButton>
+        </div>
       )}
 
       <Section title="Torneo">

@@ -6,6 +6,7 @@ import { requireRole } from "@/lib/auth/guards";
 import { getActiveTournament } from "@/lib/tournament/queries";
 import { configFormSchema } from "@/lib/validation/config";
 import { updateTournamentConfig, ConfigError } from "@/lib/services/config";
+import { clearGroupsAndFixture, GroupsError } from "@/lib/services/groups";
 import { resetTournament } from "@/lib/services/reset";
 
 export interface ConfigState {
@@ -47,6 +48,31 @@ export async function saveConfig(_prev: ConfigState, formData: FormData): Promis
     console.error("saveConfig", err);
     return { error: "No se pudo guardar. Probá de nuevo." };
   }
+}
+
+/**
+ * Borra grupos y fixture (sin tocar equipos/jugadores/pagos) para poder
+ * editar "Equipos máximos" / "Cantidad de grupos" / "Equipos por grupo" —
+ * esos campos quedan bloqueados mientras existan grupos o partidos.
+ */
+export async function clearGroupsAction(): Promise<{ ok?: boolean; message?: string; error?: string }> {
+  const admin = await requireRole("ADMIN");
+  const hdrs = await headers();
+  const ip = hdrs.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null;
+
+  const t = await getActiveTournament();
+  try {
+    await clearGroupsAndFixture(t.id, { userId: admin.id, ip });
+  } catch (err) {
+    if (err instanceof GroupsError) return { error: err.message };
+    throw err;
+  }
+  revalidatePath("/admin/configuracion");
+  revalidatePath("/admin/torneo");
+  revalidatePath("/admin/torneo/grupos");
+  revalidatePath("/admin");
+  revalidatePath("/torneo");
+  return { ok: true, message: "Grupos y fixture borrados. Ya podés cambiar equipos/grupos." };
 }
 
 export interface ResetState {

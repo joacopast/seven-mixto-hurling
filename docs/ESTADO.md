@@ -981,3 +981,31 @@ se activa con el deploy):**
 2. Una vez migrado: entrar a `/admin/configuracion` → "Asignación de
    copas" → elegir "Por posición con promoción cruzada" → cargar "2, 4, 6"
    en "Promoción entre copas" → Guardar.
+
+Botón para borrar grupos/fixture y poder cambiar "Equipos máximos" /
+"Cantidad de grupos" (2026-12-04, mismo día): apenas activado lo de
+arriba, Joaco no podía editar "Equipos máximos" (seguía en 52) para
+pasarlo a 56 — esos campos quedan bloqueados en Configuración mientras
+existan grupos o partidos (`structureLocked` en
+`updateTournamentConfig`), porque ya había grupos armados para los 52
+originales. No había ninguna forma de desbloquearlos sin usar "Vaciar
+torneo" (que borra también equipos/jugadores/pagos — inaceptable con
+equipos reales ya confirmados). Se agregó `clearGroupsAndFixture()` en
+`lib/services/groups.ts`: borra grupos, `GroupTeam`, partidos/rondas de
+grupo **y copas/partidos de copa si llegaran a existir** (sin tocar
+`Team`/`Player`/`Registration`/`Payment`), rechazando si hay cualquier
+resultado cargado (de grupos o de copas) — mismo criterio de seguridad que
+`saveGroupAssignment`. Hace falta borrar copas también porque
+`updateTournamentConfig` bloquea con CUALQUIER partido del torneo, no solo
+los de fase de grupos (se encontró este caso borde probando en dev: borrar
+solo los partidos de grupo no alcanzaba para destrabar los campos si
+habían quedado copas de una prueba anterior). Botón "Borrar grupos y
+fixture" nuevo al lado del aviso de bloqueo en
+`/admin/configuracion` (`clearGroupsAction` + `ActionButton`, con
+confirmación). Probado en dev: con grupos+fixture ya armados, los campos
+estaban deshabilitados; tras borrar, se habilitaron solos (sin ni
+recargar la página) y se pudo cambiar a 56/14. 3 tests de integración
+nuevos en `tests/integration/groups.test.ts` (borra todo sin tocar
+equipos; rechaza con resultados cargados; también borra copas
+huérfanas). Suite completa verde: 208 tests. Sin cambios de schema —
+no hace falta migración para este commit.

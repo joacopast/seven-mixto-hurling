@@ -185,6 +185,60 @@ export async function saveGroupAssignment(
   });
 }
 
+/**
+ * Borra los grupos, el fixture de grupos y las copas si llegaron a
+ * generarse (sin tocar equipos, jugadores, inscripciones ni pagos) para
+ * poder editar "Equipos máximos" / "Cantidad de grupos" / "Equipos por
+ * grupo" en Configuración — esos campos quedan bloqueados mientras exista
+ * cualquier grupo o partido, de grupos o de copa (`updateTournamentConfig`).
+ * Reejecutable mientras no haya ningún resultado cargado, ni de grupos ni
+ * de copas.
+ */
+export async function clearGroupsAndFixture(tournamentId: string, ctx: Ctx = {}): Promise<void> {
+  const tournament = await db.tournament.findUnique({ where: { id: tournamentId } });
+  if (!tournament) throw new GroupsError("Torneo no encontrado.", "WRONG_STATUS");
+  if (!EDITABLE_STATUSES.includes(tournament.status as (typeof EDITABLE_STATUSES)[number])) {
+    throw new GroupsError(
+      "Solo se pueden borrar grupos con la inscripción cerrada y antes de que empiece el torneo.",
+      "WRONG_STATUS",
+    );
+  }
+
+  const anyResult = await db.match.count({
+    where: { tournamentId, status: { in: ["FINISHED", "WALKOVER"] } },
+  });
+  if (anyResult > 0) {
+    throw new GroupsError("Ya hay resultados cargados: no se pueden borrar los grupos.", "HAS_RESULTS");
+  }
+
+  await db.$transaction(async (tx) => {
+    // Grupos y fixture de grupos.
+    await tx.match.deleteMany({ where: { tournamentId, phase: "GROUP" } });
+    await tx.round.deleteMany({ where: { tournamentId, phase: "GROUP" } });
+    await tx.groupTeam.deleteMany({ where: { group: { tournamentId } } });
+    await tx.team.updateMany({ where: { tournamentId }, data: { groupId: null } });
+    await tx.group.deleteMany({ where: { tournamentId } });
+
+    // Copas, si llegaron a generarse (sin resultados, por el chequeo de arriba) —
+    // para que `updateTournamentConfig` (que bloquea con CUALQUIER partido
+    // existente, no solo de grupos) deje de estar bloqueado.
+    await tx.match.deleteMany({ where: { tournamentId, phase: "CUP" } });
+    await tx.round.deleteMany({ where: { tournamentId, phase: "CUP" } });
+    await tx.bracket.deleteMany({ where: { cup: { tournamentId } } });
+    await tx.cup.deleteMany({ where: { tournamentId } });
+    await tx.team.updateMany({ where: { tournamentId }, data: { cupId: null, finalPosition: null } });
+
+    await writeAudit(tx, {
+      tournamentId,
+      userId: ctx.userId,
+      action: "groups.clear",
+      entity: "Tournament",
+      entityId: tournamentId,
+      ip: ctx.ip ?? null,
+    });
+  });
+}
+
 /** Genera el fixture de la fase de grupos (rounds, slots, matches). */
 export async function generateGroupPhaseFixture(tournamentId: string, ctx: Ctx = {}): Promise<{
   matches: number;
