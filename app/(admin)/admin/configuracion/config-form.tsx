@@ -146,14 +146,41 @@ export function ConfigForm({ values, structureLocked }: { values: ConfigValues; 
       </Section>
 
       <Section title="Estructura">
+        {/* Un <input disabled> no se manda en el FormData del submit — por
+            eso, cuando está bloqueado, el valor real viaja en un <input
+            hidden> con el mismo name (el visible queda sin name para no
+            duplicar la entrada). Sin esto, guardar cualquier otro campo del
+            formulario fallaba con "Expected number, received nan" apenas
+            había grupos/fixture creados. */}
         <Field label="Equipos máximos" htmlFor="maxTeams" error={err("maxTeams")}>
-          <Input id="maxTeams" name="maxTeams" type="number" defaultValue={values.maxTeams} disabled={structureLocked} />
+          <Input
+            id="maxTeams"
+            name={structureLocked ? undefined : "maxTeams"}
+            type="number"
+            defaultValue={values.maxTeams}
+            disabled={structureLocked}
+          />
+          {structureLocked && <input type="hidden" name="maxTeams" value={values.maxTeams} />}
         </Field>
         <Field label="Cantidad de grupos" htmlFor="groupCount" error={err("groupCount")}>
-          <Input id="groupCount" name="groupCount" type="number" defaultValue={values.groupCount} disabled={structureLocked} />
+          <Input
+            id="groupCount"
+            name={structureLocked ? undefined : "groupCount"}
+            type="number"
+            defaultValue={values.groupCount}
+            disabled={structureLocked}
+          />
+          {structureLocked && <input type="hidden" name="groupCount" value={values.groupCount} />}
         </Field>
         <Field label="Equipos por grupo" htmlFor="groupSize" error={err("groupSize")}>
-          <Input id="groupSize" name="groupSize" type="number" defaultValue={values.groupSize} disabled={structureLocked} />
+          <Input
+            id="groupSize"
+            name={structureLocked ? undefined : "groupSize"}
+            type="number"
+            defaultValue={values.groupSize}
+            disabled={structureLocked}
+          />
+          {structureLocked && <input type="hidden" name="groupSize" value={values.groupSize} />}
         </Field>
         <Field
           label="Copas (nombres, separados por coma)"
@@ -413,6 +440,13 @@ export function ConfigForm({ values, structureLocked }: { values: ConfigValues; 
         {state.ok && <span className="text-sm text-ok">Guardado.</span>}
         {state.error && <span className="text-sm text-danger">{state.error}</span>}
       </div>
+      {state.notices && state.notices.length > 0 && (
+        <ul className="rounded-2xl border border-line border-l-[3px] border-l-ok bg-surface p-3 text-xs text-ink-soft">
+          {state.notices.map((n, i) => (
+            <li key={i}>✓ {n}</li>
+          ))}
+        </ul>
+      )}
       {state.warnings && state.warnings.length > 0 && (
         <ul className="rounded-2xl border border-line border-l-[3px] border-l-warn bg-surface p-3 text-xs text-ink-soft">
           {state.warnings.map((w, i) => (

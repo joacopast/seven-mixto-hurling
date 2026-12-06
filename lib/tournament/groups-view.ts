@@ -69,6 +69,7 @@ export interface FixtureMatchView {
   tanda: number;
   tandaLabel: string;
   roundId: string | null;
+  slotId: string | null;
   startsAt: Date;
   fieldName: string | null;
   groupName: string | null;
@@ -80,6 +81,8 @@ export interface FixtureMatchView {
   homeScore: number | null;
   awayScore: number | null;
   walkoverTeamId: string | null;
+  refereeId: string | null;
+  refereeName: string | null;
 }
 
 export async function getGroupFixture(tournamentId: string): Promise<FixtureMatchView[]> {
@@ -89,7 +92,7 @@ export async function getGroupFixture(tournamentId: string): Promise<FixtureMatc
       homeTeam: { select: { id: true, name: true } },
       awayTeam: { select: { id: true, name: true } },
       group: { select: { name: true } },
-      slot: { include: { round: true, field: true } },
+      slot: { include: { round: true, field: true, referee: { select: { id: true, name: true } } } },
     },
   });
 
@@ -99,6 +102,7 @@ export async function getGroupFixture(tournamentId: string): Promise<FixtureMatc
       tanda: m.slot?.round.order ?? 0,
       tandaLabel: m.slot?.round.label ?? "—",
       roundId: m.slot?.round.id ?? null,
+      slotId: m.slot?.id ?? null,
       startsAt: m.slot?.round.startsAt ?? new Date(0),
       fieldName: m.slot?.field.name ?? null,
       groupName: m.group?.name ?? null,
@@ -110,6 +114,8 @@ export async function getGroupFixture(tournamentId: string): Promise<FixtureMatc
       homeScore: m.homeScore,
       awayScore: m.awayScore,
       walkoverTeamId: m.walkoverTeamId,
+      refereeId: m.slot?.referee?.id ?? null,
+      refereeName: m.slot?.referee?.name ?? null,
     }))
     .sort((a, b) => a.tanda - b.tanda || (a.fieldName ?? "").localeCompare(b.fieldName ?? ""));
 }

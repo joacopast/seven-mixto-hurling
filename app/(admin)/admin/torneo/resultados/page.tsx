@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { getActiveTournament } from "@/lib/tournament/queries";
 import { getGroupFixture } from "@/lib/tournament/groups-view";
+import { listReferees } from "@/lib/services/referees";
 import { ResultRow } from "./result-row";
 import { RescheduleRoundButton } from "./reschedule-round";
 import { formatHora } from "@/lib/datetime";
@@ -10,7 +11,10 @@ export const metadata = { title: "Resultados", robots: { index: false } };
 
 export default async function ResultadosPage() {
   const tournament = await getActiveTournament();
-  const fixture = await getGroupFixture(tournament.id);
+  const [fixture, referees] = await Promise.all([
+    getGroupFixture(tournament.id),
+    listReferees(tournament.id),
+  ]);
 
   if (fixture.length === 0) {
     return (
@@ -48,28 +52,37 @@ export default async function ResultadosPage() {
 
       {[...byTanda.entries()]
         .sort((a, b) => a[0] - b[0])
-        .map(([tanda, matches]) => (
-          <section key={tanda}>
-            <h2 className="mb-2 flex flex-wrap items-center gap-2 font-display text-lg font-semibold text-paper">
-              {matches[0]!.tandaLabel}
-              <span className="font-mono text-base font-semibold text-pop-soft">
-                {formatHora(matches[0]!.startsAt)}
-              </span>
-              {matches[0]!.roundId && (
-                <RescheduleRoundButton roundId={matches[0]!.roundId} startsAt={matches[0]!.startsAt} />
-              )}
-            </h2>
-            <div className="overflow-hidden rounded-card border border-line-soft">
-              <table className="w-full table-fixed text-sm">
-                <tbody className="divide-y divide-line-soft">
+        .map(([tanda, matches]) => {
+          const busyTeams = new Set<string>();
+          for (const m of matches) {
+            if (m.homeTeamId) busyTeams.add(m.homeTeamId);
+            if (m.awayTeamId) busyTeams.add(m.awayTeamId);
+          }
+          const availableReferees = referees
+            .filter((r) => !r.teamId || !busyTeams.has(r.teamId))
+            .map((r) => ({ id: r.id, name: r.name }));
+
+          return (
+            <section key={tanda}>
+              <h2 className="mb-2 flex flex-wrap items-center gap-2 font-display text-lg font-semibold text-paper">
+                {matches[0]!.tandaLabel}
+                <span className="font-mono text-base font-semibold text-pop-soft">
+                  {formatHora(matches[0]!.startsAt)}
+                </span>
+                {matches[0]!.roundId && (
+                  <RescheduleRoundButton roundId={matches[0]!.roundId} startsAt={matches[0]!.startsAt} />
+                )}
+              </h2>
+              <div className="overflow-x-auto rounded-card border border-line-soft">
+                <div className="grid min-w-[66rem] grid-cols-[108px_minmax(0,1fr)_auto_minmax(0,1fr)_188px_minmax(0,1fr)] text-sm">
                   {matches.map((m) => (
-                    <ResultRow key={m.id} match={m} />
+                    <ResultRow key={m.id} match={m} availableReferees={availableReferees} />
                   ))}
-                </tbody>
-              </table>
-            </div>
-          </section>
-        ))}
+                </div>
+              </div>
+            </section>
+          );
+        })}
     </div>
   );
 }

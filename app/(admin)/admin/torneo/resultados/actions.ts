@@ -6,6 +6,7 @@ import { z } from "zod";
 import { requireRole } from "@/lib/auth/guards";
 import { setGroupMatchResult, ResultError } from "@/lib/services/results";
 import { rescheduleRound, ScheduleError } from "@/lib/services/schedule";
+import { assignReferee, RefereeError } from "@/lib/services/referees";
 
 const schema = z.object({
   matchId: z.string().min(1),
@@ -101,6 +102,30 @@ export async function rescheduleRoundAction(
     };
   } catch (err) {
     if (err instanceof ScheduleError) return { error: err.message };
+    throw err;
+  }
+}
+
+export interface AssignRefereeState {
+  ok?: boolean;
+  error?: string;
+}
+
+export async function assignRefereeAction(
+  slotId: string,
+  refereeId: string | null,
+): Promise<AssignRefereeState> {
+  const admin = await requireRole("ADMIN");
+  const hdrs = await headers();
+  const ip = hdrs.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null;
+
+  try {
+    await assignReferee(slotId, refereeId, { userId: admin.id, ip });
+    revalidatePath("/admin/torneo/resultados");
+    revalidatePath("/admin/torneo/arbitros");
+    return { ok: true };
+  } catch (err) {
+    if (err instanceof RefereeError) return { error: err.message };
     throw err;
   }
 }

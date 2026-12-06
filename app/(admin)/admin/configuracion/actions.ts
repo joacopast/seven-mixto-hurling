@@ -13,6 +13,7 @@ export interface ConfigState {
   ok?: boolean;
   error?: string;
   warnings?: string[];
+  notices?: string[];
   fieldErrors?: Record<string, string>;
 }
 
@@ -36,13 +37,18 @@ export async function saveConfig(_prev: ConfigState, formData: FormData): Promis
 
   try {
     const t = await getActiveTournament();
-    const { warnings } = await updateTournamentConfig(t.id, parsed.data, { userId: admin.id, ip });
+    const { warnings, notices } = await updateTournamentConfig(t.id, parsed.data, { userId: admin.id, ip });
     revalidatePath("/admin/configuracion");
     revalidatePath("/admin");
+    revalidatePath("/admin/torneo");
+    revalidatePath("/admin/torneo/grupos");
+    revalidatePath("/admin/torneo/resultados");
+    revalidatePath("/admin/torneo/copas");
+    revalidatePath("/mi-equipo");
     revalidatePath("/");
     revalidatePath("/torneo");
     revalidatePath("/reglamento");
-    return { ok: true, warnings };
+    return { ok: true, warnings, notices };
   } catch (err) {
     if (err instanceof ConfigError) return { error: err.message };
     console.error("saveConfig", err);

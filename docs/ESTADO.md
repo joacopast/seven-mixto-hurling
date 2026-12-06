@@ -1009,3 +1009,180 @@ nuevos en `tests/integration/groups.test.ts` (borra todo sin tocar
 equipos; rechaza con resultados cargados; también borra copas
 huérfanas). Suite completa verde: 208 tests. Sin cambios de schema —
 no hace falta migración para este commit.
+
+Fix: no se podía guardar Configuración con grupos/fixture ya creados
+(2026-12-06): Joaco probó guardar la configuración (sin tocar "Equipos
+máximos"/"Cantidad de grupos"/"Equipos por grupo") y le rechazó los tres
+campos con "Expected number, received nan", aunque no los había
+modificado. Causa: un `<input disabled>` no se incluye en el `FormData`
+del submit (comportamiento estándar del browser) — esos tres campos
+quedan `disabled` cuando ya hay grupos/fixture (`structureLocked`), así
+que al guardar llegaban como `undefined`, `z.coerce.number()` los
+convertía en `NaN` y la validación los rechazaba — bloqueando el guardado
+de **cualquier otro campo** del formulario, no solo de estructura, apenas
+el torneo tenía grupos armados. Se arregló en
+`app/(admin)/admin/configuracion/config-form.tsx`: cuando están
+bloqueados, el input visible queda sin `name` (sigue disabled, se ve
+igual) y se agrega un `<input type="hidden">` al lado con el mismo
+`name` y el valor real, que si viaja en el submit. Probado en dev con
+los 14 grupos ya armados (mismo escenario exacto): antes, guardar sin
+tocar nada tiraba los tres errores; después, guarda bien. Typecheck,
+build y los 208 tests, todos verdes — no hizo falta ningún test nuevo
+(es un bug de serialización de formulario, no de lógica de negocio).
+
+Auto-regenerar fixture/copas al guardar Configuración, si no hay
+resultados (2026-12-06): Joaco pidió que los cambios de Configuración se
+reflejen solos "en todas las vistas del torneo", sin tener que acordarse
+de ir a Torneo y apretar "Regenerar fixture" a mano — veníamos de
+confirmarle que el recambio entre tandas y la pausa de riego ya se sumaban
+bien en el motor (`scheduleMatches`), pero el fixture ya generado no se
+actualizaba solo al cambiar esos valores en Configuración. Se acotó el
+alcance con 3 preguntas: (1) sí, auto-regenerar mientras no haya
+resultados — (2) si ya hay resultados, no tocar nada y avisar por qué,
+nunca perderlos en silencio — (3) los precios quedan tal cual están
+(congelados en cada inscripción ya cotizada, no se toca ese
+comportamiento). `updateTournamentConfig` (`lib/services/config.ts`)
+ahora detecta si cambió algo que afecta el armado de horarios
+(`matchDurationMin`, `turnoverMin`, `waterBreakEveryMatches`,
+`waterBreakMinutes`, `fieldCount`) y, si cambió: si hay partidos de grupo
+sin ningún resultado, llama a `generateGroupPhaseFixture()` solo; si ya
+hay resultados de grupo, no toca nada y agrega un warning explicando por
+qué; mismo criterio para copas con `generateCups()`. Se agregó un campo
+`notices` (distinto de `warnings`, estilo verde en vez de amarillo) al
+resultado de `updateTournamentConfig`/`saveConfig`/`ConfigState` para los
+mensajes de confirmación ("Fixture de grupos regenerado..."). También se
+agregaron más `revalidatePath` en `saveConfig` (`/admin/torneo` y sus
+subpáginas, `/mi-equipo`) para que el panel se vea actualizado sin
+recargar a mano — las páginas públicas (`/`, `/torneo`, `/equipos/[id]`)
+ya eran `force-dynamic` de antes, así que siempre mostraban el dato real
+en cada visita. Probado en dev de punta a punta: con 14 grupos y 0
+resultados, cambiar el recambio de 5 a 8 regeneró el fixture solo (el
+salto entre tandas pasó de 20 a 23 minutos) y mostró el aviso verde en
+Configuración. 2 tests de integración nuevos en
+`tests/integration/admin.test.ts` (regenera cuando no hay resultados;
+no toca nada y avisa cuando ya los hay). Sin cambios de schema. Typecheck
+limpio, build de producción OK, suite completa verde: 210 tests.
+
+Árbitros: asignación por partido con chequeo de conflicto de tanda +
+descargar fixture en Excel (2026-12-06): Joaco pidió, para `/admin/torneo`,
+un botón "Descargar fixture" en Excel (grilla: filas = tanda/horario,
+columnas = cancha, con un espacio visible para el árbitro de cada partido)
+y un `<select>` por partido para asignar árbitro de una lista — con la
+restricción de que ese árbitro no juegue en ningún equipo de esa misma
+tanda (todos los partidos de una tanda son simultáneos). Confirmado con
+Joaco: solo en el panel de staff (nunca público), y los árbitros son una
+mezcla de jugadores de algún equipo (hay que chequear conflicto) y
+externos sin equipo (siempre disponibles). Se agregó el modelo `Referee`
+(migración `20261206193545_add_referees`, aditiva: `teamId` opcional para
+ligarlo a un equipo) y `MatchSlot.refereeId` — el árbitro se liga al
+*slot* (tanda + cancha), no al partido en sí, porque el conflicto depende
+de la tanda. Capa de servicio nueva `lib/services/referees.ts`:
+`listReferees`/`createReferee`/`deleteReferee`, `getAvailableReferees(
+tournamentId, roundId)` (todos los árbitros sin equipo + los que sí tienen
+equipo pero ese equipo no juega en esa tanda), `assignReferee(slotId,
+refereeId)` (vuelve a validar el conflicto server-side, nunca confía solo
+en lo que ofreció el `<select>`) y `getFullSchedule(tournamentId)` (todos
+los partidos del torneo — grupos y copas juntos — con cancha/tanda/árbitro,
+para la grilla y el Excel). Página nueva `/admin/torneo/arbitros`: alta/baja
+de árbitros (nombre + equipo opcional) y la grilla completa tanda×cancha
+con un `<select>` por partido (ya filtrado por conflicto) que asigna al
+tiro. `lib/xlsx.ts` ganó `toFixtureGridXlsx()` (grilla con celdas de varias
+líneas — grupo/copa, enfrentamiento, "Árbitro: <nombre>" o una línea en
+blanco para completar a mano si no se asignó — pensada para imprimir) y
+`app/api/admin/export/fixture/route.ts` sirve el `.xlsx` (mismo patrón que
+los export de equipos/jugadores que ya existían). Link "Árbitros y
+descargar fixture" agregado en `/admin/torneo`. Probado en dev de punta a
+punta por navegador: con el fixture real de 14 grupos (84 partidos, 6
+canchas), un árbitro externo apareció disponible en todas las tandas; un
+árbitro ligado a un equipo desapareció de la lista justo en las tandas
+donde ese equipo juega (confirmado también a nivel de servicio: forzar esa
+asignación igual se rechaza, por las dudas); se asignó uno sin conflicto, persistió
+tras recargar, y el Excel descargado mostró la grilla completa con el
+árbitro asignado en esa celda y "Árbitro: _______________" en las demás.
+7 tests de integración nuevos en `tests/integration/referees.test.ts`.
+Typecheck limpio, build de producción OK, suite completa verde: 217 tests.
+
+Reformateo del Excel del fixture para calcar la planilla real de la
+organización (mismo día, 2026-12-06): Joaco mandó una captura de la
+planilla de Google Sheets que ya usan para planificar el día del torneo y
+pidió que el Excel se parezca lo más posible, agregando el árbitro. Se
+rehizo el armado de filas: dos columnas de etiqueta ("Tanda": T1, T2…,
+8vos, 4tos, Semis, Final — y "Hora"), una columna por cancha con el
+número arriba, y **una fila propia por cada pausa** ("R1", "R2"… para
+las pausas de riego, "Pausa" para el cambio de fase de grupos a copas),
+intercalada en el momento exacto en que arranca — se calcula comparando
+el horario real de cada tanda contra la tanda anterior más
+`matchDurationMin + turnoverMin`; cualquier diferencia mayor a eso es una
+pausa. Cada partido se pinta con un color fijo por grupo/copa (paleta de
+18 colores pastel, cíclica si hace falta), para poder seguir a un grupo
+de un vistazo en toda la planilla, igual que en la referencia — se sacó
+el texto "Grupo X" de la celda (ya no hace falta, lo dice el color) y
+quedó solo "Equipo A vs Equipo B" + "Árbitro: <nombre o línea en
+blanco>". Nueva función `getFixtureExportData()` en
+`lib/services/fixture-export.ts` (arma toda esta estructura — códigos de
+tanda, filas de pausa, colorKey por celda — a partir de
+`getFullSchedule()`, al que se le agregaron los campos crudos
+`groupName`/`cupName`/`bracketRound` para no tener que parsear el texto
+armado de `competitionLabel`). `toFixtureGridXlsx()` en `lib/xlsx.ts` se
+reescribió para esta estructura (filas de partido vs. filas de pausa
+fusionadas, color por celda). Simplificación consciente: en la
+referencia de Joaco la fila de encabezado agrupaba las canchas de a
+pares bajo "CANCHA 1"/"CANCHA 2" — no se replicó ese agrupamiento
+(no se pudo confirmar qué representa en su plantilla real) y se dejó un
+encabezado de dos filas más simple (número de cancha arriba, nombre
+abajo); se puede ajustar si hace falta. Probado en dev con el fixture
+real (14 grupos, 84 partidos): el Excel resultante arrancó "T1 12:00,
+T2 12:20, T3 12:40, T4 13:00, R1 13:20, T5 13:30…" — coincide con los
+horarios de la planilla de referencia que mandó Joaco. 1 test de
+integración nuevo en `tests/integration/fixture-export.test.ts` (códigos
+de tanda, posición exacta de la fila de pausa, colorKey por grupo).
+Typecheck limpio, build de producción OK, suite completa verde: 218 tests.
+
+Separar el botón de "Árbitros" del de "Descargar fixture" (mismo día,
+2026-12-06): quedaban como un solo link "Árbitros y descargar fixture" en
+`/admin/torneo`. Joaco pidió separarlos: ahora `/admin/torneo` tiene dos
+botones independientes ("Descargar fixture (Excel)" que pega directo a
+`/api/admin/export/fixture`, y "Árbitros" que va a `/admin/torneo/arbitros`);
+se sacó el botón de descarga que estaba duplicado arriba de la página de
+Árbitros. Sin cambios de lógica. Typecheck limpio, build OK, suite
+completa verde: 218 tests.
+
+Árbitro editable desde Resultados de grupos (mismo día, 2026-12-06): Joaco
+pidió poder ver y cambiar el árbitro de cada partido directo desde
+`/admin/torneo/resultados`, sin tener que ir a `/admin/torneo/arbitros`.
+Se agregó un `<select>` de árbitro arriba de cada partido (mismo patrón de
+`useTransition` + reasignación optimista que ya usaba la grilla de
+Árbitros), que reusa la misma acción de servicio `assignReferee()` — así
+que el chequeo de conflicto de tanda (un árbitro ligado a un equipo no
+aparece en las tandas donde ese equipo juega) aplica igual acá. Para esto
+`FixtureMatchView`/`getGroupFixture()` (`lib/tournament/groups-view.ts`)
+ganaron los campos `slotId`, `refereeId`, `refereeName`; la página calcula
+los árbitros disponibles por tanda igual que en Árbitros (a partir de los
+equipos que ya tiene cargados, sin pegarle de nuevo a la base). Nueva
+`assignRefereeAction` en `app/(admin)/admin/torneo/resultados/actions.ts`;
+ambas páginas (`resultados` y `arbitros`) ahora se revalidan una a la otra
+al asignar, para que un cambio hecho desde cualquiera de las dos se vea
+reflejado en ambas. Probado en dev con el fixture real (14 grupos, 84
+partidos): aparece un select por partido, asignar funciona y persiste, y
+"Jugador Equipo01" desaparece de las opciones justo en las 3 tandas donde
+Equipo01 juega (confirmado por Playwright comparando los nombres de
+equipo reales de cada fila, no el texto del propio árbitro). Sin tests de
+integración nuevos — la lógica de conflicto ya está cubierta por
+`tests/integration/referees.test.ts`; esto es solo wiring de UI. Typecheck
+limpio, build OK, suite completa verde: 218 tests.
+
+Rediseño de la fila de partido en Resultados, todo en una línea (mismo
+día, 2026-12-06): Joaco pidió que quedara "todo en una misma línea, más
+prolijo" — antes cada partido ocupaba 4 líneas apiladas (cancha/grupo,
+árbitro, goles, acciones). Se reemplazó la `<table>` por un grid CSS
+(`grid-cols-[108px_1fr_auto_1fr_188px_1fr]`) donde cada partido es un
+`<form className="contents">` con 6 columnas alineadas entre todas las
+filas: cancha/grupo, equipo local, goles o walkover, equipo visitante,
+árbitro, acciones (Walkover/Goles + Guardar + badge/error). `display:
+contents` en el form deja que sus hijos participen directo del grid del
+padre sin romper la semántica de formulario. Sin cambios de lógica ni de
+servicios. Probado visualmente en dev (capturas con el fixture real de 84
+partidos): queda una fila prolija por partido, columnas alineadas, y el
+modo walkover (que es más ancho que los inputs de goles) no rompe el
+alineado porque la columna usa ancho `auto`. Typecheck limpio, build OK,
+suite completa verde: 218 tests.

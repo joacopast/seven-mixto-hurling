@@ -249,6 +249,22 @@ export default async function AdminTorneoPage() {
             Resultados de copas ({cupPlayed}/{cupTotal})
           </Link>
         )}
+        {hasFixture && (
+          <a
+            href="/api/admin/export/fixture"
+            className="inline-flex items-center gap-2 rounded-full border border-ink/25 px-5 py-2.5 text-sm font-semibold text-ink hover:bg-surface-2"
+          >
+            Descargar fixture (Excel)
+          </a>
+        )}
+        {hasFixture && (
+          <Link
+            href="/admin/torneo/arbitros"
+            className="inline-flex items-center gap-2 rounded-full border border-ink/25 px-5 py-2.5 text-sm font-semibold text-ink hover:bg-surface-2"
+          >
+            Árbitros
+          </Link>
+        )}
       </div>
 
       {groups.length > 0 && (

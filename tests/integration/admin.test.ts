@@ -10,6 +10,8 @@ import {
   AdminTeamError,
 } from "@/lib/services/admin-teams";
 import { updateTournamentConfig, ConfigError } from "@/lib/services/config";
+import { saveGroupAssignment, generateGroupPhaseFixture, setTournamentStatus } from "@/lib/services/groups";
+import { setGroupMatchResult } from "@/lib/services/results";
 import { promoteWaitlistEntry, autoPromoteWaitlist } from "@/lib/services/waitlist";
 import { joinWaitlist } from "@/lib/services/waitlist";
 import type { ConfigFormInput } from "@/lib/validation/config";
@@ -334,6 +336,56 @@ describe("updateTournamentConfig", () => {
     await expect(
       updateTournamentConfig(t.id, configInput({ groupCount: 8 })),
     ).rejects.toMatchObject({ code: "LOCKED" });
+  });
+
+  it("regenera el fixture de grupos solo si cambia algo de partidos/canchas y no hay resultados", async () => {
+    const t = await seedTournament();
+    await testDb.tournamentConfig.updateMany({
+      where: { tournamentId: t.id },
+      data: { groupCount: 2, groupSize: 4, fieldCount: 4, turnoverMin: 5 },
+    });
+    const teams = await seedConfirmedTeams(t.id, 8);
+    await setTournamentStatus(t.id, "REGISTRATION_CLOSED");
+    await saveGroupAssignment(t.id, [teams.slice(0, 4).map((x) => x.id), teams.slice(4).map((x) => x.id)]);
+    await generateGroupPhaseFixture(t.id);
+    const before = await testDb.round.findMany({ where: { tournamentId: t.id, phase: "GROUP" }, orderBy: { order: "asc" } });
+    expect(before[1]!.startsAt.getTime() - before[0]!.startsAt.getTime()).toBe(20 * 60_000); // 15+5
+
+    const { notices } = await updateTournamentConfig(
+      t.id,
+      configInput({ groupCount: 2, groupSize: 4, fieldCount: 4, turnoverMin: 10 }),
+    );
+
+    expect(notices.some((n) => n.includes("Fixture de grupos regenerado"))).toBe(true);
+    const after = await testDb.round.findMany({ where: { tournamentId: t.id, phase: "GROUP" }, orderBy: { order: "asc" } });
+    expect(after[1]!.startsAt.getTime() - after[0]!.startsAt.getTime()).toBe(25 * 60_000); // 15+10 nuevo
+  });
+
+  it("si ya hay resultados de grupo, no toca el fixture y avisa por qué", async () => {
+    const t = await seedTournament();
+    await testDb.tournamentConfig.updateMany({
+      where: { tournamentId: t.id },
+      data: { groupCount: 2, groupSize: 4, fieldCount: 4, turnoverMin: 5 },
+    });
+    const teams = await seedConfirmedTeams(t.id, 8);
+    await setTournamentStatus(t.id, "REGISTRATION_CLOSED");
+    await saveGroupAssignment(t.id, [teams.slice(0, 4).map((x) => x.id), teams.slice(4).map((x) => x.id)]);
+    await generateGroupPhaseFixture(t.id);
+    await setTournamentStatus(t.id, "GROUPS_PUBLISHED");
+    const anyMatch = await testDb.match.findFirst({ where: { tournamentId: t.id, phase: "GROUP" } });
+    await setGroupMatchResult(anyMatch!.id, { homeScore: 1, awayScore: 0 });
+
+    const before = await testDb.round.findMany({ where: { tournamentId: t.id, phase: "GROUP" }, orderBy: { order: "asc" } });
+
+    const { warnings, notices } = await updateTournamentConfig(
+      t.id,
+      configInput({ groupCount: 2, groupSize: 4, fieldCount: 4, turnoverMin: 10 }),
+    );
+
+    expect(warnings.some((w) => w.includes("no se aplicaron al"))).toBe(true);
+    expect(notices.some((n) => n.includes("Fixture"))).toBe(false);
+    const after = await testDb.round.findMany({ where: { tournamentId: t.id, phase: "GROUP" }, orderBy: { order: "asc" } });
+    expect(after.map((r) => r.startsAt.getTime())).toEqual(before.map((r) => r.startsAt.getTime()));
   });
 });
 

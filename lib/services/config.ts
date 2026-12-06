@@ -1,6 +1,8 @@
 import "server-only";
 import { db } from "@/lib/db";
 import { writeAudit } from "@/lib/services/audit";
+import { generateGroupPhaseFixture, GroupsError } from "@/lib/services/groups";
+import { generateCups, CupsError } from "@/lib/services/cups";
 import type { ConfigFormInput } from "@/lib/validation/config";
 
 export class ConfigError extends Error {
@@ -22,7 +24,7 @@ export async function updateTournamentConfig(
   tournamentId: string,
   input: ConfigFormInput,
   ctx: { userId?: string | null; ip?: string | null } = {},
-): Promise<{ warnings: string[] }> {
+): Promise<{ warnings: string[]; notices: string[] }> {
   const tournament = await db.tournament.findUnique({
     where: { id: tournamentId },
     include: { config: true },
@@ -209,5 +211,62 @@ export async function updateTournamentConfig(
     });
   });
 
-  return { warnings };
+  const notices: string[] = [];
+
+  // Si cambió algo que afecta el armado de horarios (duración, recambio,
+  // pausa de riego, canchas), regenerar el fixture/las copas solo —
+  // siempre que no se pierda ningún resultado ya cargado. Es deliberado no
+  // tocar nada si ya hay resultados: `generateGroupPhaseFixture`/
+  // `generateCups` ya rechazan ese caso, así que acá solo distinguimos el
+  // mensaje para que quede claro por qué no se aplicó.
+  const scheduleFieldsChanged =
+    input.matchDurationMin !== before.matchDurationMin ||
+    input.turnoverMin !== before.turnoverMin ||
+    input.waterBreakEveryMatches !== before.waterBreakEveryMatches ||
+    input.waterBreakMinutes !== before.waterBreakMinutes ||
+    input.fieldCount !== before.fieldCount;
+
+  if (scheduleFieldsChanged) {
+    const groupMatches = await db.match.count({ where: { tournamentId, phase: "GROUP" } });
+    const groupResults = await db.match.count({
+      where: { tournamentId, phase: "GROUP", status: { in: ["FINISHED", "WALKOVER"] } },
+    });
+
+    if (groupMatches > 0 && groupResults === 0) {
+      try {
+        await generateGroupPhaseFixture(tournamentId, ctx);
+        notices.push("Fixture de grupos regenerado con los nuevos valores de partidos/canchas.");
+      } catch (err) {
+        if (err instanceof GroupsError) warnings.push(`No se pudo regenerar el fixture: ${err.message}`);
+        else throw err;
+      }
+    } else if (groupMatches > 0 && groupResults > 0) {
+      warnings.push(
+        "Ya hay resultados de grupos cargados: los cambios de partidos/canchas no se aplicaron al " +
+          "fixture ya jugado, para no perderlos.",
+      );
+    }
+
+    const cupMatches = await db.match.count({ where: { tournamentId, phase: "CUP" } });
+    const cupResults = await db.match.count({
+      where: { tournamentId, phase: "CUP", status: { in: ["FINISHED", "WALKOVER"] } },
+    });
+
+    if (cupMatches > 0 && cupResults === 0) {
+      try {
+        await generateCups(tournamentId, ctx);
+        notices.push("Llaves de copas regeneradas con los nuevos valores de partidos/canchas.");
+      } catch (err) {
+        if (err instanceof CupsError) warnings.push(`No se pudieron regenerar las copas: ${err.message}`);
+        else throw err;
+      }
+    } else if (cupMatches > 0 && cupResults > 0) {
+      warnings.push(
+        "Ya hay resultados de copas cargados: los cambios de partidos/canchas no se aplicaron a las " +
+          "llaves ya jugadas, para no perderlos.",
+      );
+    }
+  }
+
+  return { warnings, notices };
 }
