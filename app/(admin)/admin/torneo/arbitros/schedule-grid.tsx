@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { Select } from "@/components/ui";
+import { RefereeCombobox } from "@/components/referee-combobox";
 import { assignRefereeAction } from "./actions";
 
 export interface GridCell {
@@ -84,30 +84,23 @@ function MatchCell({
         <span className="text-xs leading-snug text-ink">
           {cell.homeTeamName} <span className="text-ink-faint">vs</span> {cell.awayTeamName}
         </span>
-        <Select
+        <RefereeCombobox
           value={refereeId}
+          options={options}
           disabled={pending}
-          onChange={(e) => {
-            const value = e.target.value;
-            setRefereeId(value);
+          ariaLabel="Árbitro"
+          onSelect={(id) => {
+            setRefereeId(id ?? "");
             setError(null);
             startTransition(async () => {
-              const res = await assignRefereeAction(cell.slotId, value || null);
+              const res = await assignRefereeAction(cell.slotId, id);
               if (res.error) {
                 setError(res.error);
                 setRefereeId(cell.refereeId ?? "");
               }
             });
           }}
-          className="h-8 text-xs"
-        >
-          <option value="">— Árbitro —</option>
-          {options.map((r) => (
-            <option key={r.id} value={r.id}>
-              {r.name}
-            </option>
-          ))}
-        </Select>
+        />
         {error && <span className="text-[11px] text-danger">{error}</span>}
       </div>
     </td>

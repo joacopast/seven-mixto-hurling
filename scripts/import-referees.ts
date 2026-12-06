@@ -4,6 +4,12 @@
  * árbitro quede ligado a su equipo (y así el sistema no lo ofrezca para
  * arbitrar en las tandas donde su propio equipo juega).
  *
+ * Se puede correr más de una vez sin duplicar nada: un árbitro que ya
+ * existe en la base y ya quedó ligado a un equipo no se toca; uno que ya
+ * existe pero quedó "externo" se vuelve a intentar cruzar (por si el
+ * matching mejoró, o se cargaron jugadores nuevos después) y, si ahora
+ * encuentra un equipo, se actualiza en vez de crearse de nuevo.
+ *
  * Por default corre en modo DRY RUN (no escribe nada, solo imprime el
  * reporte de qué haría). Para aplicar de verdad: pasar --apply.
  *
@@ -159,6 +165,66 @@ function tokenKey(s: string): string {
   return normalize(s).split(" ").filter(Boolean).sort().join(" ");
 }
 
+function tokenize(s: string): string[] {
+  return normalize(s).split(" ").filter(Boolean);
+}
+
+/** Distancia de Levenshtein — para tolerar errores de tipeo de una letra (p. ej. "gonet" vs "gonnet"). */
+function levenshtein(a: string, b: string): number {
+  const dp: number[][] = Array.from({ length: a.length + 1 }, (_, i) => [
+    i,
+    ...new Array(b.length).fill(0),
+  ]);
+  for (let j = 0; j <= b.length; j++) dp[0]![j] = j;
+  for (let i = 1; i <= a.length; i++) {
+    for (let j = 1; j <= b.length; j++) {
+      dp[i]![j] =
+        a[i - 1] === b[j - 1]
+          ? dp[i - 1]![j - 1]!
+          : 1 + Math.min(dp[i - 1]![j]!, dp[i]![j - 1]!, dp[i - 1]![j - 1]!);
+    }
+  }
+  return dp[a.length]![b.length]!;
+}
+
+/** Dos tokens "son el mismo" si son iguales, o difieren por un solo error de tipeo (solo para tokens de 4+ letras, para no confundir "de"/"la" entre sí). */
+function tokensMatch(a: string, b: string): boolean {
+  if (a === b) return true;
+  if (a.length >= 4 && b.length >= 4 && levenshtein(a, b) <= 1) return true;
+  return false;
+}
+
+function containsAllTokens(needle: string[], haystack: string[]): boolean {
+  return needle.every((n) => haystack.some((h) => tokensMatch(n, h)));
+}
+
+/**
+ * Qué tan bien "matchean" dos nombres, pensado para el caso real: la lista de
+ * árbitros a veces tiene el nombre acortado (sin el segundo apellido) o con
+ * algún error de tipeo respecto del nombre completo cargado en el padrón de
+ * jugadores. Devuelve:
+ *   1    -> mismo nombre (incluso en otro orden)
+ *   0.9  -> uno de los dos nombres está contenido en el otro, token a token
+ *           (ej. "Fausto Bertinat" ⊆ "Fausto Bertinat Gonnet") — confiable,
+ *           se liga directo.
+ *   0.5  -> coincidencia parcial (al menos 2 tokens en común) pero no total
+ *           — no se liga solo, se marca para revisar a mano.
+ *   0    -> sin relación.
+ */
+function matchScore(refTokens: string[], playerTokens: string[]): number {
+  if ([...refTokens].sort().join(" ") === [...playerTokens].sort().join(" ")) return 1;
+
+  const [shorter, longer] =
+    refTokens.length <= playerTokens.length ? [refTokens, playerTokens] : [playerTokens, refTokens];
+
+  if (shorter.length >= 2 && containsAllTokens(shorter, longer)) return 0.9;
+
+  const matchedCount = shorter.filter((s) => longer.some((l) => tokensMatch(s, l))).length;
+  if (shorter.length >= 2 && matchedCount >= 2 && matchedCount / shorter.length >= 0.5) return 0.5;
+
+  return 0;
+}
+
 async function main() {
   const apply = process.argv.includes("--apply");
 
@@ -173,60 +239,110 @@ async function main() {
 
   const existing = await db.referee.findMany({
     where: { tournamentId: tournament.id },
-    select: { name: true },
+    select: { id: true, name: true, teamId: true },
   });
-  const existingNames = new Set(existing.map((r: { name: string }) => normalize(r.name)));
+  type ExistingReferee = { id: string; name: string; teamId: string | null };
+  const existingByNormName = new Map<string, ExistingReferee>(
+    existing.map((r: ExistingReferee): [string, ExistingReferee] => [normalize(r.name), r]),
+  );
 
-  let linked = 0;
-  let ambiguous = 0;
+  const playerTokens = players.map((p: { teamId: string; team: { name: string }; firstName: string; lastName: string }) => ({
+    teamId: p.teamId,
+    teamName: p.team.name,
+    tokens: tokenize(`${p.firstName} ${p.lastName}`),
+  }));
+
+  /** Mejor equipo que matchea un nombre, o null si no hay coincidencia confiable (no ambigua). */
+  function bestMatch(name: string): { teamId: string | null; note: string; bucket: string } {
+    const refTokens = tokenize(name);
+
+    // Mejor score por equipo (si varios jugadores del mismo equipo matchean,
+    // nos quedamos con el mejor; lo que importa es el equipo, no la persona).
+    const byTeam = new Map<string, { score: number; teamName: string }>();
+    for (const p of playerTokens) {
+      const score = matchScore(refTokens, p.tokens);
+      if (score === 0) continue;
+      const prev = byTeam.get(p.teamId);
+      if (!prev || score > prev.score) byTeam.set(p.teamId, { score, teamName: p.teamName });
+    }
+
+    const best = Math.max(0, ...[...byTeam.values()].map((v) => v.score));
+    const topTeams = [...byTeam.entries()].filter(([, v]) => v.score === best);
+
+    if (topTeams.length === 0) {
+      return { teamId: null, note: "externo (sin coincidencia, siempre disponible)", bucket: "external" };
+    }
+    if (topTeams.length > 1) {
+      const teamNames = topTeams.map(([, v]) => v.teamName).join(", ");
+      return {
+        teamId: null,
+        note: `REVISAR (coincide por igual con varios equipos: ${teamNames}) — queda externo por ahora`,
+        bucket: "revisar",
+      };
+    }
+    const [tid, v] = topTeams[0]!;
+    if (best === 1) return { teamId: tid, note: `LIGADO a ${v.teamName} (coincidencia exacta)`, bucket: "exact" };
+    if (best === 0.9) return { teamId: tid, note: `LIGADO a ${v.teamName} (nombre acortado/variante)`, bucket: "partial" };
+    return {
+      teamId: null,
+      note: `REVISAR (posible coincidencia parcial con ${v.teamName}, no es suficientemente clara) — queda externo por ahora`,
+      bucket: "revisar",
+    };
+  }
+
+  let linkedExact = 0;
+  let linkedPartial = 0;
+  let revisar = 0;
   let external = 0;
-  let skippedDuplicate = 0;
+  let relinked = 0;
+  let unchanged = 0;
 
   for (const name of REFEREES) {
-    if (existingNames.has(normalize(name))) {
-      console.log(`= ya existe, salteado: ${name}`);
-      skippedDuplicate++;
+    const already = existingByNormName.get(normalize(name));
+
+    if (already) {
+      if (already.teamId) {
+        // Ya está ligado a un equipo — no lo tocamos (puede venir de este
+        // script o de una asignación manual hecha después desde la UI).
+        unchanged++;
+        continue;
+      }
+      // Ya existe pero quedó externo: probamos de nuevo con el matching
+      // actual (por si mejoró el algoritmo, o se cargaron jugadores nuevos).
+      const match = bestMatch(name);
+      if (match.teamId) {
+        console.log(`${name} -> RE-${match.note}`);
+        relinked++;
+        if (apply) await db.referee.update({ where: { id: already.id }, data: { teamId: match.teamId } });
+      } else {
+        unchanged++;
+      }
       continue;
     }
 
-    const normRef = normalize(name);
-    const tokenRef = tokenKey(name);
-    const matches = players.filter((p: { firstName: string; lastName: string }) => {
-      const full = `${p.firstName} ${p.lastName}`;
-      return normalize(full) === normRef || tokenKey(full) === tokenRef;
-    });
-    const teamIds = new Set(matches.map((p: { teamId: string }) => p.teamId));
+    const match = bestMatch(name);
+    if (match.teamId) {
+      if (match.bucket === "exact") linkedExact++;
+      else linkedPartial++;
+    } else if (match.bucket === "revisar") revisar++;
+    else external++;
 
-    let teamId: string | null = null;
-    let note: string;
-    if (teamIds.size === 1) {
-      const team = matches[0]!.team;
-      teamId = team.id;
-      note = `-> LIGADO a ${team.name}`;
-      linked++;
-    } else if (teamIds.size > 1) {
-      const teamNames = [...new Set(matches.map((p: { team: { name: string } }) => p.team.name))].join(", ");
-      note = `-> AMBIGUO (coincide con jugadores de varios equipos: ${teamNames}) — queda externo, revisar a mano`;
-      ambiguous++;
-    } else {
-      note = "-> externo (sin coincidencia, siempre disponible)";
-      external++;
-    }
-
-    console.log(`${name} ${note}`);
+    console.log(`${name} -> ${match.note}`);
 
     if (apply) {
-      await createReferee(tournament.id, { name, teamId });
+      await createReferee(tournament.id, { name, teamId: match.teamId });
     }
   }
 
   console.log("\n--- resumen ---");
   console.log(`Total en la lista: ${REFEREES.length}`);
-  console.log(`Ligados a un equipo: ${linked}`);
-  console.log(`Ambiguos (quedan externos, revisar): ${ambiguous}`);
-  console.log(`Externos (sin coincidencia): ${external}`);
-  console.log(`Ya existían (salteados): ${skippedDuplicate}`);
-  console.log(apply ? "\nAplicado: se crearon los árbitros en la base." : "\nDRY RUN: no se escribió nada. Correr con --apply para aplicar.");
+  console.log(`Nuevos ligados — coincidencia exacta: ${linkedExact}`);
+  console.log(`Nuevos ligados — nombre acortado/variante: ${linkedPartial}`);
+  console.log(`Nuevos a revisar a mano (quedan externos): ${revisar}`);
+  console.log(`Nuevos externos (sin coincidencia): ${external}`);
+  console.log(`Ya existían y se re-ligaron ahora: ${relinked}`);
+  console.log(`Ya existían, sin cambios: ${unchanged}`);
+  console.log(apply ? "\nAplicado: se creó/actualizó en la base." : "\nDRY RUN: no se escribió nada. Correr con --apply para aplicar.");
 }
 
 main()

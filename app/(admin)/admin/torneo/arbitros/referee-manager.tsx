@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useMemo, useState } from "react";
 import { Button, Input, Select } from "@/components/ui";
 import { addRefereeAction, removeRefereeAction, type ActionState } from "./actions";
 
@@ -13,6 +13,10 @@ interface RefereeRow {
 
 const initialState: ActionState = {};
 
+function normalize(s: string): string {
+  return s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+}
+
 export function RefereeManager({
   referees,
   teams,
@@ -22,6 +26,16 @@ export function RefereeManager({
 }) {
   const [state, formAction, pending] = useActionState<ActionState, FormData>(addRefereeAction, initialState);
   const [removing, setRemoving] = useState<string | null>(null);
+  const [showList, setShowList] = useState(false);
+  const [filter, setFilter] = useState("");
+
+  const filtered = useMemo(() => {
+    const q = normalize(filter.trim());
+    if (!q) return referees;
+    return referees.filter(
+      (r) => normalize(r.name).includes(q) || (r.teamName && normalize(r.teamName).includes(q)),
+    );
+  }, [referees, filter]);
 
   return (
     <div className="flex flex-col gap-4">
@@ -54,31 +68,54 @@ export function RefereeManager({
       {referees.length === 0 ? (
         <p className="text-sm text-ink-faint">Todavía no cargaste ningún árbitro.</p>
       ) : (
-        <ul className="flex flex-wrap gap-2">
-          {referees.map((r) => (
-            <li
-              key={r.id}
-              className="flex items-center gap-2 rounded-full border border-line-soft bg-surface-2 px-3 py-1.5 text-sm text-ink"
-            >
-              {r.name}
-              {r.teamName && <span className="font-mono text-[11px] text-ink-faint">({r.teamName})</span>}
-              <button
-                type="button"
-                disabled={removing === r.id}
-                onClick={async () => {
-                  if (!confirm(`¿Sacar a ${r.name} de la lista de árbitros?`)) return;
-                  setRemoving(r.id);
-                  await removeRefereeAction(r.id);
-                  setRemoving(null);
-                }}
-                className="text-danger hover:opacity-80 disabled:opacity-50"
-                aria-label={`Quitar a ${r.name}`}
-              >
-                ✕
-              </button>
-            </li>
-          ))}
-        </ul>
+        <div className="flex flex-col gap-2">
+          <button
+            type="button"
+            onClick={() => setShowList((v) => !v)}
+            className="self-start text-sm font-semibold text-pop-soft hover:underline"
+          >
+            {showList ? "Ocultar" : "Ver"} lista completa ({referees.length})
+          </button>
+
+          {showList && (
+            <div className="flex flex-col gap-2">
+              <Input
+                placeholder="Buscar árbitro o equipo…"
+                value={filter}
+                onChange={(e) => setFilter(e.target.value)}
+                className="h-9 max-w-xs text-sm"
+              />
+              <ul className="flex max-h-72 flex-wrap content-start gap-1.5 overflow-y-auto rounded-xl border border-line-soft bg-bg-deep/20 p-2">
+                {filtered.map((r) => (
+                  <li
+                    key={r.id}
+                    className="flex items-center gap-1.5 rounded-full border border-line-soft bg-surface-2 px-2 py-1 text-xs text-ink"
+                  >
+                    <span className="max-w-[12rem] truncate">{r.name}</span>
+                    {r.teamName && <span className="font-mono text-[10px] text-ink-faint">({r.teamName})</span>}
+                    <button
+                      type="button"
+                      disabled={removing === r.id}
+                      onClick={async () => {
+                        if (!confirm(`¿Sacar a ${r.name} de la lista de árbitros?`)) return;
+                        setRemoving(r.id);
+                        await removeRefereeAction(r.id);
+                        setRemoving(null);
+                      }}
+                      className="text-danger hover:opacity-80 disabled:opacity-50"
+                      aria-label={`Quitar a ${r.name}`}
+                    >
+                      ✕
+                    </button>
+                  </li>
+                ))}
+                {filtered.length === 0 && (
+                  <li className="px-2 py-1 text-xs text-ink-faint">Sin resultados.</li>
+                )}
+              </ul>
+            </div>
+          )}
+        </div>
       )}
     </div>
   );

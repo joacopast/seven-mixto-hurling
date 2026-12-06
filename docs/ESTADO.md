@@ -1186,3 +1186,66 @@ partidos): queda una fila prolija por partido, columnas alineadas, y el
 modo walkover (que es más ancho que los inputs de goles) no rompe el
 alineado porque la columna usa ancho `auto`. Typecheck limpio, build OK,
 suite completa verde: 218 tests.
+
+Select de árbitro buscable + matching por similitud en la importación
+(mismo día, 2026-12-06): con ~100 árbitros cargados, elegir de un
+`<select>` nativo era lento. Se armó `components/referee-combobox.tsx` —
+un input que al escribir filtra la lista (sin tildes/mayúsculas), se
+navega con flechas + Enter, tiene opción "— Sin árbitro —" para
+desasignar, y cierra solo al clickear afuera — y se usa tanto en la
+grilla de `/admin/torneo/arbitros` como en el select de
+`/admin/torneo/resultados`; sigue guardando el id elegido (lo que se
+escribe es solo para buscar, nunca se manda como valor).
+
+Además, Joaco pidió que el cruce de `scripts/import-referees.ts` fuera
+"por similitud" — el matching anterior (nombre exacto o mismo
+multiconjunto de palabras) no enganchaba el caso real de que la lista de
+árbitros tenga el nombre acortado (ej. "Fausto Bertinat" sin el segundo
+apellido, cuando el jugador está cargado como "Fausto Bertinat Gonnet").
+Se reescribió `matchScore()`: 1 = mismo nombre; 0.9 = un nombre está
+contenido token a token en el otro (tolerando además un error de tipeo de
+una letra por palabra, vía distancia de Levenshtein, siempre que la
+palabra tenga 4+ letras para no confundir "de"/"la") — se liga directo;
+0.5 = coincidencia parcial (algunas palabras en común pero no todas) — no
+se liga solo, queda marcado "A REVISAR" en el reporte. Si el mejor score
+lo alcanzan jugadores de más de un equipo, también queda "A REVISAR" en
+vez de adivinar. Probado con casos sueltos (no contra la base real, que
+vive en prod): "fausto bertinat" vs "Fausto Bertinat Gonnet" liga con
+0.9 como se pidió; "Sofia Gandola" vs "Juan Gandola" NO liga (un solo
+apellido en común no alcanza); "Pedro Forti" vs "Pedro Fortti" liga
+tolerando el typo. Typecheck limpio, suite completa verde: 218 tests,
+build OK.
+
+Lista de árbitros compacta en `/admin/torneo/arbitros` (mismo día,
+2026-12-06): Joaco corrió el import real contra producción (sin necesitar
+deploy — el script corre con `tsx` aparte del código de la app) y la
+lista de ~102 árbitros, mostrada como pastillas sueltas que se iban
+envolviendo línea tras línea, pasó a ocupar media pantalla y "molestaba
+visualmente". Se cambió `referee-manager.tsx`: la lista ahora arranca
+colapsada (solo un link "Ver lista completa (102)"), y al abrirla queda
+en una caja compacta con scroll propio (`max-h-72 overflow-y-auto`),
+pastillas más chicas (`text-xs`), y un buscador arriba para filtrar por
+nombre o equipo (mismo filtro sin tildes/mayúsculas que ya se usaba en
+otros lados). Probado en dev sembrando 100 árbitros de prueba para
+replicar la escala real (borrados después, no tocan producción):
+colapsada no ocupa casi nada, expandida queda contenida y se filtra bien
+al escribir. Typecheck limpio, suite completa verde: 218 tests, build OK.
+
+`scripts/import-referees.ts` ahora se puede correr varias veces sin
+duplicar ni perder nada (mismo día, 2026-12-06): Joaco preguntó si hacía
+falta correr algo para que vuelva a cruzar árbitros ya cargados contra
+jugadores, ahora que el matching mejoró. Antes el script salteaba
+cualquier árbitro cuyo nombre ya existiera en la base, aunque hubiera
+quedado "externo" la primera vez — correrlo de nuevo no hacía nada. Ahora:
+un árbitro ya ligado a un equipo no se toca (puede venir de este script o
+de una asignación manual hecha después desde la UI); uno que ya existe
+pero sigue externo se vuelve a intentar cruzar con el matching actual, y
+si ahora encuentra equipo, se actualiza (`db.referee.update`) en vez de
+crearse de nuevo — se reporta como "RE-LIGADO". Probado en dev simulando
+el escenario real (árbitro ya cargado como externo + jugador nuevo que
+ahora sí matchea): la corrida lo re-liga, `--apply` lo persiste, y una
+tercera corrida ya no lo vuelve a tocar ("sin cambios"). Por eso, para
+recuperar los casos que quedaron "externo" por el matching viejo, alcanza
+con volver a correr el mismo comando de siempre (`--apply` incluido);
+no hace falta borrar nada antes. Typecheck limpio, suite completa verde:
+218 tests.

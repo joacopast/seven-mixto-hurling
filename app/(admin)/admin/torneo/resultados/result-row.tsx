@@ -2,7 +2,8 @@
 
 import { useActionState, useState, useTransition } from "react";
 import type { FixtureMatchView } from "@/lib/tournament/groups-view";
-import { Badge, Select } from "@/components/ui";
+import { Badge } from "@/components/ui";
+import { RefereeCombobox } from "@/components/referee-combobox";
 import { saveResult, assignRefereeAction, type ResultState } from "./actions";
 
 export function ResultRow({
@@ -85,32 +86,24 @@ export function ResultRow({
       <div className="flex items-center border-b border-line-soft px-3 py-2.5">
         {match.slotId && (
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <Select
+            <RefereeCombobox
               value={refereeId}
+              options={refereeOptions}
               disabled={refereePending}
-              onChange={(e) => {
-                const value = e.target.value;
+              ariaLabel="Árbitro"
+              onSelect={(id) => {
                 const slotId = match.slotId!;
-                setRefereeId(value);
+                setRefereeId(id ?? "");
                 setRefereeError(null);
                 startRefereeTransition(async () => {
-                  const res = await assignRefereeAction(slotId, value || null);
+                  const res = await assignRefereeAction(slotId, id);
                   if (res.error) {
                     setRefereeError(res.error);
                     setRefereeId(match.refereeId ?? "");
                   }
                 });
               }}
-              className="h-9 w-full text-xs"
-              aria-label="Árbitro"
-            >
-              <option value="">— Árbitro —</option>
-              {refereeOptions.map((r) => (
-                <option key={r.id} value={r.id}>
-                  {r.name}
-                </option>
-              ))}
-            </Select>
+            />
             {refereeError && <span className="truncate text-[11px] text-danger">{refereeError}</span>}
           </div>
         )}
